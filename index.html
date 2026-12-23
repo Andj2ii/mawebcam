@@ -112,9 +112,9 @@ const store = { get: k => { try { return localStorage.getItem(k); } catch { retu
                 set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const QUALITIES = [[720, 30], [720, 60], [1080, 30], [1080, 60], [1440, 30], [1440, 60], [2160, 30]];
-const BITRATE = { 720: 6e6, 1080: 12e6, 1440: 18e6, 2160: 28e6 };
+const BITRATE = guest ? { 720: 2.5e6, 1080: 5e6 } : { 720: 6e6, 1080: 12e6, 1440: 18e6, 2160: 28e6 };  // invité : par Internet
 const label = h => h >= 2160 ? '4K' : h + 'p';
-let quality = guest ? [720, 30] : (store.get('quality') || '1080x30').split('x').map(Number);
+let quality = (store.get('quality') || (guest ? '720x30' : '1080x30')).split('x').map(Number);
 let camera = { facingMode: store.get('facing') || (guest ? 'user' : 'environment') }; // ou { deviceId }
 let running = false, stream = null, pc = null, sender = null, retryTimer = 0, wakeLock = null, torchOn = false, token = null;
 let micOn = true, channel = null, noMic = false, switching = false, failures = 0;
@@ -125,7 +125,7 @@ if (guest) {
   $('intro').textContent = "Ta caméra s'affichera sur le PC de la personne qui t'invite, et vous vous entendrez. Mets des écouteurs pour éviter l'écho.";
   $('start').textContent = 'Rejoindre';
   $('name').hidden = false; $('name').value = store.get('name') || '';
-  $('quality').hidden = true; $('mic').hidden = false;
+  $('mic').hidden = false;
 } else if (!key) {
   $('title').textContent = 'Invitation incomplète';
   $('intro').textContent = 'Ouvre le lien complet, ou scanne à nouveau le QR code.';
@@ -298,7 +298,7 @@ function useVideo(track) {
 async function switchCamera(change) {
   if (!running || switching || !stream) return;
   const me = run, before = camera;
-  switching = true; $('flip').disabled = $('camera').disabled = true;
+  switching = true; $('flip').disabled = $('camera').disabled = $('quality').disabled = true;
   try {
     // iOS n'ouvre qu'une caméra à la fois : on ferme l'ancienne avant.
     for (const t of stream.getVideoTracks()) { t.onended = null; t.stop(); stream.removeTrack(t); }
@@ -314,8 +314,9 @@ async function switchCamera(change) {
     stream.addTrack(track);
     if (sender) await sender.replaceTrack(track).catch(connect);
     useVideo(track);
+    await tuneSender();
     if (camera.facingMode) store.set('facing', camera.facingMode);
-  } finally { switching = false; $('flip').disabled = $('camera').disabled = false; }
+  } finally { switching = false; $('flip').disabled = $('camera').disabled = $('quality').disabled = false; }
 }
 
 async function listCameras() {
@@ -340,9 +341,11 @@ function setupControls(track) {
   const short = caps.width && caps.height ? Math.min(caps.width.max, caps.height.max) : 1080;
   const long = caps.width && caps.height ? Math.max(caps.width.max, caps.height.max) : 1920;
   const fps = caps.frameRate ? caps.frameRate.max : 30;
-  const list = QUALITIES.filter(([h, f]) => h <= short && h * 16 / 9 <= long + 1 && f <= fps + 1);
-  $('quality').replaceChildren(...(list.length ? list : [[720, 30]]).map(([h, f]) =>
-    new Option(`${label(h)} · ${f} i/s`, `${h}x${f}`, false, h === quality[0] && f === quality[1])));
+  const list = QUALITIES.filter(([h, f]) => BITRATE[h] && h <= short && h * 16 / 9 <= long + 1 && f <= fps + 1);
+  if (!list.length) list.push([720, 30]);
+  // Le choix fait, sinon ce que cet objectif a de plus proche en dessous.
+  const best = list.filter(([h, f]) => h <= quality[0] && f <= quality[1]).pop() || list[0];
+  $('quality').replaceChildren(...list.map(q => new Option(`${label(q[0])} · ${q[1]} i/s`, q.join('x'), false, q === best)));
   torchOn = false;
   $('torch').hidden = !caps.torch;
   const z = $('zoom');
@@ -379,6 +382,16 @@ async function showStats(peer, me) {
       status(`En direct · ${label(Math.min(s.frameWidth, s.frameHeight))} · ${Math.round(s.framesPerSecond || 0)} i/s`, true);
     await sleep(2000);
   }
+}
+
+async function tuneSender() {
+  if (!sender) return;
+  const p = sender.getParameters();
+  if (!p.encodings || !p.encodings.length) return;
+  p.encodings[0].maxBitrate = (BITRATE[quality[0]] || 5e6) * (quality[1] > 30 ? 1.6 : 1);
+  p.encodings[0].maxFramerate = quality[1];
+  p.degradationPreference = quality[1] > 30 ? 'maintain-framerate' : 'balanced';
+  await sender.setParameters(p).catch(() => {});
 }
 
 async function connect() {
@@ -446,13 +459,7 @@ async function connect() {
     token = answer.token;
     await peer.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
 
-    const p = sender.getParameters();
-    if (p.encodings && p.encodings.length) {
-      p.encodings[0].maxBitrate = guest ? 2.5e6 : BITRATE[quality[0]] * (quality[1] > 30 ? 1.6 : 1);
-      p.encodings[0].maxFramerate = quality[1];
-      p.degradationPreference = quality[1] > 30 ? 'maintain-framerate' : 'balanced';
-      await sender.setParameters(p).catch(() => {});
-    }
+    await tuneSender();
   } catch (e) {
     if (stale()) return;
     if (e.name === 'NotAllowedError')
@@ -510,7 +517,8 @@ $('camera').onchange = e => switchCamera({ deviceId: e.target.value });
 $('quality').onchange = e => {
   quality = e.target.value.split('x').map(Number);
   store.set('quality', e.target.value);
-  if (running) { closeCamera(); connect(); }
+  if (guest) switchCamera({});  // seule l'image change : l'invité reste connecté
+  else if (running) { closeCamera(); connect(); }
 };
 $('zoom').oninput = e => stream?.getVideoTracks()[0]
   .applyConstraints({ advanced: [{ zoom: +e.target.value }] }).catch(() => {});
