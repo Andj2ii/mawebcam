@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MaWebcam">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#17111f">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<title>MaWebcam</title>
+<style>
+  :root { --ink: #17111f; --plum: #241a31; --cream: #fbf3e7; --muted: #b3a6c4; --coral: #ff6a4d; --sun: #ffc857; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; background: var(--ink); color: var(--cream); overflow: hidden;
+               font: 17px/1.4 ui-rounded, -apple-system, system-ui, sans-serif; }
+  button, input, select { font: inherit; color: inherit; border: 0; }
+  :focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+  video.front { transform: scaleX(-1); }
+
+  /* Accueil */
+  #home { position: fixed; inset: 0; background: var(--ink); overflow: auto; display: flex; flex-direction: column;
+          justify-content: center; gap: 18px; padding: calc(env(safe-area-inset-top) + 24px) 28px calc(env(safe-area-inset-bottom) + 28px); }
+  #home > * { width: 100%; max-width: 400px; margin: 0 auto; }
+  #home svg { width: 92px; margin: 0 auto 6px; display: block; }
+  h1 { font-size: 32px; line-height: 1.12; letter-spacing: -.02em; text-align: center; text-wrap: balance; }
+  #home p { color: var(--muted); text-align: center; text-wrap: balance; }
+  #home input { background: var(--plum); border-radius: 16px; padding: 15px 18px; text-align: center; }
+  #home input::placeholder { color: var(--muted); }
+  .go { background: var(--coral); color: #2a0d06; font-weight: 700; border-radius: 18px; padding: 17px; font-size: 19px; }
+  .err { color: #ff9c88 !important; }
+
+  /* En direct */
+  #status { position: fixed; left: 50%; transform: translateX(-50%); max-width: 92%; display: flex; gap: 9px; align-items: center;
+            top: calc(env(safe-area-inset-top) + 12px); padding: 8px 15px; border-radius: 99px;
+            background: rgba(23,17,31,.82); font-size: 15px; font-weight: 600; white-space: nowrap; }
+  #status i { width: 9px; height: 9px; border-radius: 50%; background: var(--sun); flex: none; }
+  #status.ok i { background: var(--coral); box-shadow: 0 0 0 4px rgba(255,106,77,.3); }
+  #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center;
+         background: linear-gradient(transparent, rgba(23,17,31,.9) 40%);
+         padding: 44px 16px calc(env(safe-area-inset-bottom) + 18px); }
+  #bar button, select { min-height: 48px; padding: 0 17px; border-radius: 16px; background: rgba(62,47,86,.94); font-weight: 600; }
+  select { max-width: 62vw; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
+  #bar :disabled { opacity: .5; }
+  #bar #stop { background: var(--cream); color: var(--ink); }
+  #zoom { flex: 1 0 100%; max-width: 420px; accent-color: var(--coral); height: 32px; }
+  svg.ic { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vertical-align: -5px; }
+  .ic .no { display: none; }
+  [aria-pressed=true] .ic .no { display: inline; }
+  #people { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 62px); display: flex; flex-wrap: wrap;
+            justify-content: center; gap: 8px; padding: 0 14px; }
+  #people button { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px 0 8px; border-radius: 99px;
+                   background: rgba(23,17,31,.82); font-weight: 600; font-size: 15px; }
+  #people b { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--c); color: var(--ink); }
+  #people .talk b { box-shadow: 0 0 0 2px var(--ink), 0 0 0 4px #7fe0b5; }
+  #people [aria-pressed=true], #mic[aria-pressed=true] { color: #ff9c88; }
+  #people small { color: var(--muted); font-weight: 400; }
+  #note { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 140px); z-index: 1; width: max-content;
+          max-width: 90%; text-align: center; padding: 9px 16px; border-radius: 16px; background: var(--sun); color: var(--ink); font-weight: 600; font-size: 15px; }
+  #dim { position: fixed; inset: 0; background: #000; color: #555; display: grid; place-items: center; font-size: 15px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="mic-icon" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4"/></symbol>
+  <symbol id="ear" viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.500V5.500L7.500 9.500ZM15.500 9a4 4 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="turn" viewBox="0 0 24 24"><path d="M4 11a8 8 0 0 1 14-4l2 2M20 4v5h-5M20 13a8 8 0 0 1-14 4l-2-2M4 20v-5h5"/></symbol>
+  <symbol id="off" viewBox="0 0 24 24"><path d="M4 4l16 16"/></symbol>
+</svg>
+<audio id="voices" autoplay></audio>
+<video id="video" playsinline muted autoplay></video>
+<div id="status" role="status" hidden><i></i><span></span></div>
+<div id="people" role="group" aria-label="Muet pour toi seulement" hidden></div>
+<div id="note" role="status" hidden></div>
+<div id="bar" hidden>
+  <input id="zoom" type="range" aria-label="Zoom" hidden>
+  <button id="flip"><svg class="ic" aria-hidden="true"><use href="#turn"/></svg> Retourner</button>
+  <select id="camera" aria-label="Objectif" hidden></select>
+  <select id="quality" aria-label="Qualité"></select>
+  <button id="mic" aria-pressed="false" hidden><svg class="ic" aria-hidden="true"><use href="#mic-icon"/><use class="no" href="#off"/></svg> <span>Micro</span></button>
+  <button id="torch" hidden>Lampe</button>
+  <button id="black">Écran noir</button>
+  <button id="stop">Arrêter</button>
+</div>
+
+<div id="home">
+  <svg viewBox="0 0 100 100" aria-hidden="true">
+    <rect x="4" y="4" width="43" height="43" rx="13" fill="#ff6a4d"/><rect x="53" y="4" width="43" height="43" rx="13" fill="#ffc857"/>
+    <rect x="4" y="53" width="43" height="43" rx="13" fill="#6cc5ff"/><rect x="53" y="53" width="43" height="43" rx="13" fill="#c79bff"/>
+    <circle cx="50" cy="50" r="23" fill="#17111f"/><circle cx="50" cy="50" r="14" fill="#fbf3e7"/><circle cx="50" cy="50" r="7" fill="#17111f"/>
+  </svg>
+  <h1 id="title">Ton téléphone devient ta webcam</h1>
+  <p id="intro">Pose-le face à toi, puis démarre.</p>
+  <input id="name" placeholder="Ton prénom" maxlength="20" autocomplete="given-name" aria-label="Ton prénom" hidden>
+  <button class="go" id="start">Démarrer</button>
+  <p id="error" class="err" role="alert" hidden></p>
+</div>
+<div id="dim" hidden>Touche l'écran pour le rallumer</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const query = new URLSearchParams(location.search);
+const key = query.get('k') || '';
+// Présent seulement dans une invitation : #CODE, ou ?c=CODE selon le service de lien.
+const code = (location.hash.slice(1) || query.get('c') || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const guest = !key && !!code;
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const QUALITIES = [[720, 30], [720, 60], [1080, 30], [1080, 60], [1440, 30], [1440, 60], [2160, 30]];
+const BITRATE = { 720: 6e6, 1080: 12e6, 1440: 18e6, 2160: 28e6 };
+const label = h => h >= 2160 ? '4K' : h + 'p';
+let quality = guest ? [720, 30] : (store.get('quality') || '1080x30').split('x').map(Number);
+let camera = { facingMode: store.get('facing') || (guest ? 'user' : 'environment') }; // ou { deviceId }
+let running = false, stream = null, pc = null, sender = null, retryTimer = 0, wakeLock = null, torchOn = false, token = null;
+let micOn = true, channel = null, noMic = false, switching = false, failures = 0;
+let run = 0; // numéro de tentative : une tentative dépassée s'arrête d'elle-même
+
+if (guest) {
+  $('title').textContent = 'On t\u2019attend dans le groupe';
+  $('intro').textContent = "Ta caméra s'affichera sur le PC de la personne qui t'invite, et vous vous entendrez. Mets des écouteurs pour éviter l'écho.";
+  $('start').textContent = 'Rejoindre';
+  $('name').hidden = false; $('name').value = store.get('name') || '';
+  $('quality').hidden = true; $('mic').hidden = false;
+} else if (!key) {
+  $('title').textContent = 'Invitation incomplète';
+  $('intro').textContent = 'Ouvre le lien complet, ou scanne à nouveau le QR code.';
+  $('start').hidden = true;
+}
+
+function status(text, ok = false) { $('status').lastChild.textContent = text; $('status').className = ok ? 'ok' : ''; }
+function home(error) {
+  $('home').hidden = false; $('bar').hidden = $('status').hidden = $('dim').hidden = $('people').hidden = $('note').hidden = true;
+  $('error').hidden = !error; $('error').textContent = error || '';
+}
+
+// ---------------------------------------------------------------- mise en relation
+// Relais de messages publics (MQTT). Tout est chiffré avec le code : voir relay.py.
+const relay = {
+  urls: ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'],
+  live: new Set(), waiting: new Map(), back: hex(8), blob: null, ready: null,
+
+  open() {
+    if (this.ready) return;
+    this.ready = this.derive().then(() => this.urls.forEach(u => this.stay(u)));
+  },
+  async derive() {
+    const enc = new TextEncoder(), base = await crypto.subtle.importKey('raw', enc.encode(code), 'PBKDF2', false, ['deriveBits']);
+    const raw = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('mawebcam-2'), iterations: 150000 }, base, 384);
+    this.box = 'mawebcam/' + toHex(new Uint8Array(raw, 0, 16));
+    this.key = await crypto.subtle.importKey('raw', raw.slice(16), 'AES-GCM', false, ['encrypt', 'decrypt']);
+  },
+  stay(url) {
+    const ws = new WebSocket(url, 'mqtt');
+    let buffer = new Uint8Array(), beat = 0;
+    ws.binaryType = 'arraybuffer';
+    ws.onopen = () => ws.send(packet(0x10, text('MQTT'), [4, 2, 0, 60], text('mw' + hex(8))));
+    ws.onmessage = e => {
+      buffer = join(buffer, new Uint8Array(e.data));
+      for (let p; (p = split(buffer)); ) {
+        buffer = p.rest;
+        if (p.kind === 0x20 && !p.body[1]) ws.send(packet(0x82, [0, 1], text(`${this.box}/r/${this.back}`), [0]));
+        if (p.kind === 0x90) { this.live.add(ws); beat = setInterval(() => ws.send(new Uint8Array([0xc0, 0])), 30000); if (this.blob) this.post(ws); }
+        if (p.kind >> 4 === 3) this.receive(p.body.slice(2 + p.body[0] * 256 + p.body[1]));
+      }
+    };
+    ws.onclose = () => { clearInterval(beat); this.live.delete(ws); setTimeout(() => this.stay(url), 3000); };
+  },
+  post(ws) { try { ws.send(packet(0x30, text(this.box + '/q'), this.blob)); } catch {} },
+  async receive(blob) {
+    try {
+      const raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: blob.slice(0, 12), additionalData: new TextEncoder().encode('r') }, this.key, blob.slice(12));
+      const data = JSON.parse(new TextDecoder().decode(raw)), done = this.waiting.get(data.rid);
+      if (done) done(data);
+    } catch {}
+  },
+  // Envoie une demande et attend la première réponse, d'où qu'elle vienne.
+  async ask(data) {
+    this.open(); await this.ready;
+    const rid = hex(12), iv = crypto.getRandomValues(new Uint8Array(12));
+    const raw = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: new TextEncoder().encode('q') }, this.key,
+      new TextEncoder().encode(JSON.stringify({ ...data, rid, back: this.back })));
+    const blob = this.blob = join(iv, new Uint8Array(raw));
+    try {
+      return await new Promise((done, fail) => {
+        this.waiting.set(rid, done);
+        const send = () => this.live.forEach(ws => this.post(ws));
+        send();
+        const again = setInterval(send, 2500);
+        // Réseau qui bloque les relais : on passe par le lien, plus lent.
+        const spare = setTimeout(() => fetch('/join', { method: 'POST', body: JSON.stringify(data) })
+          .then(r => r.json()).then(a => { if (a.sdp || a.error) done(a); }).catch(() => {}), 5000);
+        const late = setTimeout(() => fail(new Error('silence')), 20000);
+        this.waiting.set(rid, a => { clearInterval(again); clearTimeout(spare); clearTimeout(late); done(a); });
+        this.cancel = () => { clearInterval(again); clearTimeout(spare); clearTimeout(late); };
+      });
+    } finally { this.cancel(); this.waiting.delete(rid); if (this.blob === blob) this.blob = null; }
+  }
+};
+function toHex(bytes) { return [...bytes].map(b => b.toString(16).padStart(2, '0')).join(''); }
+function hex(n) { return toHex(crypto.getRandomValues(new Uint8Array(n))); }
+function join(...parts) {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+}
+function text(value) { const raw = new TextEncoder().encode(value); return join([raw.length >> 8, raw.length & 255], raw); }
+function packet(kind, ...parts) {
+  const body = join(...parts), head = [kind];
+  let n = body.length;
+  do { const low = n & 127; n >>= 7; head.push(low | (n ? 128 : 0)); } while (n);
+  return join(head, body);
+}
+function split(b) {
+  let size = 0, i = 1;
+  for (let shift = 0; ; shift += 7, i++) {
+    if (i >= b.length || i > 4) return null;
+    size |= (b[i] & 127) << shift;
+    if (!(b[i] & 128)) break;
+  }
+  const from = i + 1;
+  return b.length < from + size ? null : { kind: b[0], body: b.slice(from, from + size), rest: b.slice(from + size) };
+}
+
+// ---------------------------------------------------------------- son du groupe
+const say = what => { if (channel && channel.readyState === 'open') channel.send(JSON.stringify(what)); };
+
+function applyMic() {
+  const track = stream && stream.getAudioTracks()[0], open = !!track && micOn;
+  if (track) track.enabled = micOn;
+  $('mic').setAttribute('aria-pressed', !open);
+  $('mic').lastElementChild.textContent = noMic ? 'Pas de micro' : open ? 'Micro' : 'Micro coupé';
+  $('mic').disabled = noMic;
+  say({ mic: open });
+}
+
+function showPeople({ muted, people }) {
+  $('people').hidden = !people.length;
+  // On garde le même bouton par personne : le recréer ferait rater un appui en cours.
+  const old = new Map([...$('people').children].map(b => [b.dataset.id, b]));
+  people.forEach((p, i) => {
+    let b = old.get(p.id);
+    old.delete(p.id);
+    if (!b) {
+      b = document.createElement('button');
+      b.dataset.id = p.id;
+      b.append(document.createElement('b'), document.createElement('span'), document.createElement('small'));
+      b.insertAdjacentHTML('beforeend', '<svg class="ic" aria-hidden="true"><use href="#ear"/><use class="no" href="#off"/></svg>');
+    }
+    if ($('people').children[i] !== b) $('people').insertBefore(b, $('people').children[i] || null);
+    const [dot, name, info] = b.children;
+    dot.textContent = p.name[0].toUpperCase(); name.textContent = p.name;
+    info.textContent = p.quiet ? 'muet pour toi' : p.muted ? 'muet' : p.mic ? '' : 'micro fermé';
+    b.style.setProperty('--c', ['#ff6a4d', '#ffc857', '#6cc5ff', '#c79bff'][p.color]);
+    b.classList.toggle('talk', p.speaking);
+    b.setAttribute('aria-pressed', p.quiet);
+    b.setAttribute('aria-label', p.quiet ? `Entendre à nouveau ${p.name}` : `Rendre ${p.name} muet pour toi`);
+    b.onclick = () => say({ quiet: p.id, on: !p.quiet });
+  });
+  old.forEach(b => b.remove());
+  $('note').hidden = !muted;
+  $('note').textContent = 'Le chef du groupe a coupé ton micro';
+}
+
+// ---------------------------------------------------------------- caméra
+function videoWish() {
+  const [h, fps] = quality;
+  return { width: { ideal: h * 16 / 9 }, height: { ideal: h }, frameRate: { ideal: fps },
+           ...(camera.deviceId ? { deviceId: { exact: camera.deviceId } } : { facingMode: camera.facingMode }) };
+}
+
+async function capture() {
+  const audio = guest && { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+  noMic = false;
+  try { return await navigator.mediaDevices.getUserMedia({ video: videoWish(), audio }); }
+  catch (e) {
+    if (e.name === 'OverconstrainedError') { camera = { facingMode: 'user' }; return navigator.mediaDevices.getUserMedia({ video: videoWish(), audio }); }
+    if (!guest) throw e;
+    noMic = true;  // micro refusé ou absent : on rejoint quand même, sans parler
+    return navigator.mediaDevices.getUserMedia({ video: videoWish(), audio: false });
+  }
+}
+
+function useVideo(track) {
+  if (quality[1] > 30) track.contentHint = 'motion';
+  track.onended = () => switchCamera({});  // appel reçu, caméra prise par une autre app…
+  $('video').srcObject = stream;
+  $('video').play().catch(() => {});
+  setupControls(track);
+}
+
+// Change l'image envoyée sans toucher à la connexion ni au micro.
+async function switchCamera(change) {
+  if (!running || switching || !stream) return;
+  const me = run, before = camera;
+  switching = true; $('flip').disabled = $('camera').disabled = true;
+  try {
+    // iOS n'ouvre qu'une caméra à la fois : on ferme l'ancienne avant.
+    for (const t of stream.getVideoTracks()) { t.onended = null; t.stop(); stream.removeTrack(t); }
+    let fresh = null;
+    for (const wish of [change, before, before]) {
+      if (Object.keys(wish).length) camera = wish;
+      try { fresh = await navigator.mediaDevices.getUserMedia({ video: videoWish(), audio: false }); break; }
+      catch { await sleep(400); }
+    }
+    if (!running || !stream || me !== run) { if (fresh) fresh.getTracks().forEach(t => t.stop()); return; }
+    if (!fresh) return stop("La caméra ne répond plus. Ferme les autres apps qui l'utilisent, puis réessaie.");
+    const track = fresh.getVideoTracks()[0];
+    stream.addTrack(track);
+    if (sender) await sender.replaceTrack(track).catch(connect);
+    useVideo(track);
+    if (camera.facingMode) store.set('facing', camera.facingMode);
+  } finally { switching = false; $('flip').disabled = $('camera').disabled = false; }
+}
+
+async function listCameras() {
+  // Une fois l'autorisation donnée, le téléphone donne le nom de chaque objectif.
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.deviceId && d.label);
+  $('flip').hidden = cams.length === 1;
+  $('camera').hidden = guest || cams.length < 3;
+  $('camera').replaceChildren(...cams.map(d => new Option(d.label, d.deviceId)));
+  syncCamera();
+}
+function syncCamera() {
+  const track = stream && stream.getVideoTracks()[0];
+  if (track) $('camera').value = track.getSettings().deviceId;
+}
+
+function setupControls(track) {
+  const caps = track.getCapabilities ? track.getCapabilities() : {};
+  const now = track.getSettings();
+  $('video').classList.toggle('front', (now.facingMode || camera.facingMode) === 'user');
+  syncCamera();
+  // N'affiche que ce que cet objectif annonce savoir faire.
+  const short = caps.width && caps.height ? Math.min(caps.width.max, caps.height.max) : 1080;
+  const long = caps.width && caps.height ? Math.max(caps.width.max, caps.height.max) : 1920;
+  const fps = caps.frameRate ? caps.frameRate.max : 30;
+  const list = QUALITIES.filter(([h, f]) => h <= short && h * 16 / 9 <= long + 1 && f <= fps + 1);
+  $('quality').replaceChildren(...(list.length ? list : [[720, 30]]).map(([h, f]) =>
+    new Option(`${label(h)} · ${f} i/s`, `${h}x${f}`, false, h === quality[0] && f === quality[1])));
+  torchOn = false;
+  $('torch').hidden = !caps.torch;
+  const z = $('zoom');
+  z.hidden = !caps.zoom;
+  if (caps.zoom) {
+    z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, caps.zoom.min * 8);
+    z.step = 0.05; z.value = now.zoom || caps.zoom.min;
+  }
+}
+
+// ---------------------------------------------------------------- connexion
+function hangUp() {
+  clearTimeout(retryTimer);
+  if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = sender = channel = null; }
+}
+function closeCamera() {
+  if (stream) { stream.getTracks().forEach(t => { t.onended = null; t.stop(); }); stream = null; }
+}
+
+// Une adresse publique suffit : inutile d'attendre tous les serveurs.
+function iceDone(peer) {
+  if (peer.iceGatheringState === 'complete') return Promise.resolve();
+  return new Promise(done => {
+    setTimeout(done, 2000);
+    peer.addEventListener('icecandidate', e => { if (!e.candidate) done(); else if (e.candidate.type === 'srflx') setTimeout(done, 150); });
+  });
+}
+
+async function showStats(peer, me) {
+  while (me === run && peer.connectionState === 'connected') {
+    const s = [...(await peer.getStats()).values()].find(r => r.type === 'outbound-rtp' && r.frameWidth);
+    if (me !== run) return;
+    if (s && peer.connectionState === 'connected')
+      status(`En direct · ${label(Math.min(s.frameWidth, s.frameHeight))} · ${Math.round(s.framesPerSecond || 0)} i/s`, true);
+    await sleep(2000);
+  }
+}
+
+async function connect() {
+  const me = ++run, stale = () => me !== run;
+  hangUp();
+  status('Connexion…');
+  try {
+    // La caméra reste ouverte pendant une reconnexion.
+    if (!stream || !stream.getVideoTracks().some(t => t.readyState === 'live')) {
+      closeCamera();
+      const s = await capture();
+      if (stale()) return s.getTracks().forEach(t => t.stop());
+      stream = s;
+      useVideo(s.getVideoTracks()[0]);
+      listCameras();
+    }
+    const track = stream.getVideoTracks()[0];
+    const peer = pc = new RTCPeerConnection({ iceServers: guest
+      ? [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }] : [] });
+    if (guest) {
+      peer.ontrack = e => {
+        if (e.track.kind !== 'audio') return;
+        $('voices').srcObject = new MediaStream([e.track]);
+        $('voices').play().catch(() => document.addEventListener('click', () => $('voices').play(), { once: true }));
+      };
+      const c = channel = peer.createDataChannel('groupe');
+      c.onopen = applyMic;
+      c.onmessage = e => {
+        if (stale()) return;
+        const data = JSON.parse(e.data);
+        if (data.end) stop(data.end); else showPeople(data);
+      };
+    }
+    sender = peer.addTransceiver(track, { direction: 'sendonly', streams: [stream] }).sender;
+    if (guest) peer.addTransceiver(stream.getAudioTracks()[0] || 'audio', { direction: noMic ? 'recvonly' : 'sendrecv' });
+    applyMic();
+    peer.onconnectionstatechange = () => {
+      const st = peer.connectionState;
+      if (st === 'connected') { failures = 0; status('En direct', true); showStats(peer, me); }
+      if (st === 'disconnected') {  // souvent passager : on laisse 4 secondes
+        status('Réseau instable…');
+        setTimeout(() => { if (me === run && peer.connectionState === 'disconnected') connect(); }, 4000);
+      }
+      if (st === 'failed' || st === 'closed') {
+        if (guest && ++failures >= 3) return stop("Ton réseau bloque la connexion directe. Essaie en Wi-Fi, ou en 4G/5G si tu es déjà en Wi-Fi.");
+        retry(300);
+      }
+    };
+    await peer.setLocalDescription(await peer.createOffer());
+    await iceDone(peer);
+    if (stale()) return;
+
+    const got = track.getSettings();
+    const body = { sdp: peer.localDescription.sdp, height: Math.min(got.width || 1920, got.height || quality[0]), fps: got.frameRate || quality[1] };
+    let answer;
+    if (guest) {
+      status('On appelle le PC du groupe…');
+      answer = await relay.ask({ ...body, code, token, name: $('name').value });
+    } else {
+      const r = await fetch('/offer', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', 'X-Key': key } });
+      answer = await r.json();
+    }
+    if (stale()) return;
+    if (answer.error) return stop(answer.error);
+    token = answer.token;
+    await peer.setRemoteDescription({ type: answer.type, sdp: answer.sdp });
+
+    const p = sender.getParameters();
+    if (p.encodings && p.encodings.length) {
+      p.encodings[0].maxBitrate = guest ? 2.5e6 : BITRATE[quality[0]] * (quality[1] > 30 ? 1.6 : 1);
+      p.encodings[0].maxFramerate = quality[1];
+      p.degradationPreference = quality[1] > 30 ? 'maintain-framerate' : 'balanced';
+      await sender.setParameters(p).catch(() => {});
+    }
+  } catch (e) {
+    if (stale()) return;
+    if (e.name === 'NotAllowedError')
+      return stop("La caméra est bloquée. Autorise-la dans les réglages de ce site, puis réessaie.");
+    if (e.name === 'NotFoundError') return stop('Aucune caméra trouvée sur cet appareil.');
+    if (e.message === 'silence' && !token)
+      return stop('Le PC du groupe ne répond pas. Le groupe est peut-être fermé : demande un nouveau lien.');
+    retry(2000);
+  }
+}
+
+function retry(delay) {
+  if (!running) return;
+  status('Reconnexion…');
+  clearTimeout(retryTimer);
+  retryTimer = setTimeout(connect, delay);
+}
+
+async function keepAwake() {
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch { wakeLock = null; }
+}
+
+function stop(error) {
+  say({ bye: true });
+  running = false; run++; token = null; failures = 0;
+  const last = pc;  // le temps que « bye » parte
+  if (last) { last.onconnectionstatechange = null; setTimeout(() => last.close(), 200); }
+  pc = sender = channel = null;
+  hangUp(); closeCamera();
+  $('video').srcObject = $('voices').srcObject = null;
+  if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  home(error);
+}
+
+$('start').onclick = () => {
+  if (!navigator.mediaDevices) return home('La caméra exige une adresse https://');
+  if (guest) {
+    if (!$('name').value.trim()) { $('name').focus(); return home('Indique ton prénom pour rejoindre.'); }
+    store.set('name', $('name').value.trim());
+  }
+  running = true;
+  $('home').hidden = true; $('bar').hidden = $('status').hidden = false;
+  keepAwake();
+  connect();
+};
+$('name').onkeydown = e => { if (e.key === 'Enter') $('start').click(); };
+$('stop').onclick = () => stop();
+$('mic').onclick = () => { micOn = !micOn; applyMic(); };
+$('flip').onclick = () => {
+  const track = stream && stream.getVideoTracks()[0];
+  const now = (track && track.getSettings().facingMode) || camera.facingMode;
+  switchCamera({ facingMode: now === 'user' ? 'environment' : 'user' });
+};
+$('camera').onchange = e => switchCamera({ deviceId: e.target.value });
+$('quality').onchange = e => {
+  quality = e.target.value.split('x').map(Number);
+  store.set('quality', e.target.value);
+  if (running) { closeCamera(); connect(); }
+};
+$('zoom').oninput = e => stream?.getVideoTracks()[0]
+  .applyConstraints({ advanced: [{ zoom: +e.target.value }] }).catch(() => {});
+$('torch').onclick = () => {
+  torchOn = !torchOn;
+  stream?.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }).catch(() => {});
+};
+$('black').onclick = () => { $('dim').hidden = false; };
+$('dim').onclick = () => { $('dim').hidden = true; };
+
+// iOS coupe la caméra en arrière-plan : au retour, on ne répare que ce qui n'a pas repris.
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !running) return;
+  keepAwake();
+  const me = run;
+  await sleep(1200);
+  if (!running || me !== run) return;
+  if (!pc || pc.connectionState !== 'connected') return connect();
+  const track = stream && stream.getVideoTracks()[0];
+  if (!track || track.readyState !== 'live' || track.muted) switchCamera({});
+});
+addEventListener('pagehide', () => say({ bye: true }));
+if (guest && crypto.subtle) relay.open();  // prêt avant même l'appui sur « Rejoindre »
+</script>
+</body>
+</html>
